@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI 图像生成工作台</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f7fa; min-height: 100vh; }
+.login-wrap { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+.login-box { background: #fff; padding: 40px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,.08); width: 360px; }
+.login-box h1 { text-align: center; margin-bottom: 24px; color: #333; font-size: 22px; }
+.login-box input { width: 100%; padding: 12px 16px; border: 1px solid #ddd; border-radius: 8px; margin-bottom: 16px; font-size: 15px; }
+.login-box button { width: 100%; padding: 12px; background: #4f46e5; color: #fff; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; }
+.login-box button:hover { background: #4338ca; }
+
+.app { display: none; }
+header { background: #fff; border-bottom: 1px solid #e5e7eb; padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; }
+header h1 { font-size: 18px; color: #333; }
+.header-right { display: flex; align-items: center; gap: 16px; }
+.quota-badge { background: #ecfdf5; color: #059669; padding: 6px 12px; border-radius: 20px; font-size: 13px; font-weight: 500; }
+.user-info { font-size: 14px; color: #666; }
+.btn-logout { background: none; border: 1px solid #ddd; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+
+.main { display: flex; max-width: 1400px; margin: 0 auto; padding: 24px; gap: 24px; }
+.panel-left { flex: 1; max-width: 480px; }
+.panel-right { flex: 1; }
+
+.card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.06); margin-bottom: 20px; }
+.card h3 { margin-bottom: 16px; font-size: 16px; color: #333; }
+
+textarea { width: 100%; min-height: 120px; padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; resize: vertical; font-family: inherit; }
+textarea:focus { outline: none; border-color: #4f46e5; }
+
+.presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.preset-btn { padding: 8px 14px; border: 1px solid #e5e7eb; border-radius: 20px; background: #fff; cursor: pointer; font-size: 13px; transition: all .2s; }
+.preset-btn:hover { border-color: #4f46e5; color: #4f46e5; }
+.preset-btn.active { background: #4f46e5; color: #fff; border-color: #4f46e5; }
+</style>
+</head>
+<body>
+<!-- 登录页 -->
+<div class="login-wrap" id="loginPage">
+  <div class="login-box">
+    <h1>AI 图像生成平台</h1>
+    <input id="loginUser" placeholder="用户名" value="">
+    <input id="loginPass" type="password" placeholder="密码" value="">
+    <button onclick="doLogin()">登 录</button>
+    <p id="loginErr" style="color:#ef4444;margin-top:12px;font-size:13px;text-align:center"></p>
+  </div>
+</div>
+
+<!-- 主应用 -->
+<div class="app" id="appPage">
+  <header>
+    <h1>AI 图像生成工作台</h1>
+    <div class="header-right">
+      <span class="quota-badge" id="quotaBadge">今日剩余: --</span>
+      <span class="quota-badge" id="monthBadge" style="background:#fef3c7;color:#d97706">本月剩余: --</span>
+      <span class="user-info" id="userInfo"></span>
+      <a id="adminLink" href="/admin" style="display:none;background:#4f46e5;color:#fff;padding:6px 12px;border-radius:6px;text-decoration:none;font-size:13px">管理后台</a>
+      <button class="btn-logout" onclick="showChangePwdModal()">改密码</button>
+      <button class="btn-logout" onclick="logout()">退出</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <div class="panel-left">
+      <!-- 生成表单 -->
+      <div class="card">
+        <h3>图像描述</h3>
+        <textarea id="promptInput" placeholder="描述你想生成的图像内容...&#10;例如：一只可爱的卡通粽子，手持龙舟桨，端午节氛围"></textarea>
+
+        <h3 style="margin-top:16px">画面比例</h3>
+        <div class="presets" id="ratioPresets">
+          <button class="preset-btn active" data-ratio="1:1">1:1 正方形</button>
+          <button class="preset-btn" data-ratio="9:5.4">9:5.4 实体卡片</button>
+          <button class="preset-btn" data-ratio="16:9">16:9 横版</button>
+          <button class="preset-btn" data-ratio="9:16">9:16 竖版</button>
+        </div>
+
+        <h3>特殊模式</h3>
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer">
+          <input type="checkbox" id="enhanceCheck" checked>
+          <span style="font-size:14px">智能 Prompt 增强（自动优化描述，出图更精细）</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;cursor:pointer">
+          <input type="checkbox" id="whiteBgCheck">
+          <span style="font-size:14px">纯白背景模式（适合印刷叠加文案）</span>
+        </label>
+
+        <h3>选择模型</h3>
+        <select id="providerSelect" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:8px;margin-bottom:16px;font-size:14px;background:#fff">
+          <option value="">默认模型</option>
+        </select>
+
+        <button id="generateBtn" onclick="doGenerate()" style="width:100%;padding:14px;background:#4f46e5;color:#fff;border:none;border-radius:8px;font-size:16px;cursor:pointer">
+          生成图像
+        </button>
+        <p id="genStatus" style="text-align:center;margin-top:12px;font-size:13px;color:#666"></p>
+      </div>
+
+      <!-- 图片编辑（基于已有图片修改） -->
+      <div class="card">
+        <h3>基于图片修改 <span style="font-size:12px;color:#999;font-weight:normal">(上传一张图，描述要改成什么样)</span></h3>
+        <div id="editPreviewBox" style="margin-bottom:12px;display:none">
+          <img id="editPreview" style="width:100%;max-height:200px;object-fit:contain;border:1px solid #e5e7eb;border-radius:6px;background:#f9fafb">
+          <button onclick="clearEditImage()" style="margin-top:8px;padding:4px 10px;background:#fee2e2;color:#dc2626;border:none;border-radius:4px;cursor:pointer;font-size:12px">移除</button>
+        </div>
+        <label for="editImageInput" id="editUploadLabel" style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;border:2px dashed #d1d5db;border-radius:8px;cursor:pointer;color:#6b7280;font-size:13px">
+          <span style="font-size:32px">📁</span>
+          <span style="margin-top:6px">点击上传图片</span>
+        </label>
+        <input type="file" id="editImageInput" accept="image/*" style="display:none" onchange="handleEditImage(event)">
+        <textarea id="editPromptInput" placeholder="描述你想做的修改...&#10;例如：把背景换成蓝色，添加一些云朵" style="width:100%;min-height:80px;padding:12px;border:1px solid #ddd;border-radius:8px;font-size:14px;resize:vertical;font-family:inherit;margin-top:12px"></textarea>
+        <button id="editBtn" onclick="doEdit()" style="width:100%;padding:14px;background:#059669;color:#fff;border:none;border-radius:8px;font-size:15px;cursor:pointer;margin-top:12px">
+          基于此图修改
+        </button>
+        <p id="editStatus" style="text-align:center;margin-top:12px;font-size:13px;color:#666"></p>
+      </div>
+
+      <!-- 模板库 -->
+      <div class="card">
+        <h3>场景模板（点击填入）</h3>
+        <div id="templateList" class="presets"></div>
+      </div>
+    </div>
+
+    <div class="panel-right">
+      <!-- 当前生成结果 -->
+      <div class="card" id="resultCard" style="display:none">
+        <h3>生成结果</h3>
+        <img id="resultImg" style="width:100%;border-radius:8px;margin-top:12px">
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <a id="downloadLink" download style="flex:1;text-align:center;padding:10px;background:#059669;color:#fff;border-radius:6px;text-decoration:none;font-size:14px">下载原图</a>
+        </div>
+      </div>
+
+      <!-- 历史记录 -->
+      <div class="card">
+        <h3>历史记录</h3>
+        <div id="historyGrid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px"></div>
+        <button id="loadMoreBtn" onclick="loadHistory()" style="width:100%;margin-top:12px;padding:10px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:6px;cursor:pointer;font-size:13px">加载更多</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 修改密码弹窗 -->
+<div id="changePwdModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100;align-items:center;justify-content:center">
+  <div style="background:#fff;border-radius:12px;padding:24px;width:360px">
+    <h3 style="margin-bottom:16px">修改密码</h3>
+    <input id="oldPwd" type="password" placeholder="当前密码" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;margin-bottom:12px">
+    <input id="newPwd" type="password" placeholder="新密码（至少6位）" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;margin-bottom:12px">
+    <input id="confirmPwd" type="password" placeholder="确认新密码" style="width:100%;padding:10px;border:1px solid #ddd;border-radius:6px;margin-bottom:16px">
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button onclick="hideChangePwdModal()" style="padding:8px 16px;border:1px solid #ddd;border-radius:6px;background:#fff;cursor:pointer">取消</button>
+      <button onclick="doChangePwd()" style="padding:8px 16px;border:none;border-radius:6px;background:#4f46e5;color:#fff;cursor:pointer">确认修改</button>
+    </div>
+    <p id="pwdErr" style="color:#ef4444;margin-top:12px;font-size:13px;text-align:center"></p>
+  </div>
+</div>
+
+<script>
+const API = '';
+let token = localStorage.getItem('token');
+let currentRatio = '1:1';
+let historyPage = 1;
+
+window.onload = () => {
+  if (token) { showApp(); } else { showLogin(); }
+  document.querySelectorAll('[data-ratio]').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('[data-ratio]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      currentRatio = btn.dataset.ratio;
+    };
+  });
+};
+
+function api(path, opts = {}) {
+  const headers = {'Content-Type': 'application/json'};
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  return fetch(API + path, {...opts, headers}).then(async r => {
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || '请求失败');
+    return data;
+  });
+}
+
+function showLogin() { document.getElementById('loginPage').style.display='flex'; document.getElementById('appPage').style.display='none'; }
+function showApp() { document.getElementById('loginPage').style.display='none'; document.getElementById('appPage').style.display='block'; loadUserInfo(); loadTemplates(); loadHistory(); loadProviders(); }
+
+async function doLogin() {
+  const u = document.getElementById('loginUser').value.trim();
+  const p = document.getElementById('loginPass').value;
+  try {
+    const data = await api('/api/login', {method:'POST', body: JSON.stringify({username:u, password:p})});
+    token = data.token; localStorage.setItem('token', token);
+    showApp();
+  } catch(e) { document.getElementById('loginErr').textContent = e.message; }
+}
+
+function logout() { token=null; localStorage.removeItem('token'); showLogin(); }
+
+async function loadUserInfo() {
+  try {
+    const data = await api('/api/me');
+    document.getElementById('userInfo').textContent = data.user.display_name || data.user.username;
+    document.getElementById('quotaBadge').textContent = '今日剩余: ' + data.today_remaining + ' 张';
+    document.getElementById('monthBadge').textContent = '本月剩余: ' + data.month_remaining + ' 张';
+    // 管理员显示后台入口
+    if (data.user.role === 'admin') {
+      document.getElementById('adminLink').style.display = 'inline-block';
+    }
+  } catch(e) { if(e.message.includes('过期') || e.message.includes('expired')) logout(); }
+}
+
+function showChangePwdModal() {
+  document.getElementById('changePwdModal').style.display = 'flex';
+  document.getElementById('oldPwd').value = '';
+  document.getElementById('newPwd').value = '';
+  document.getElementById('confirmPwd').value = '';
+  document.getElementById('pwdErr').textContent = '';
+}
+
+function hideChangePwdModal() {
+  document.getElementById('changePwdModal').style.display = 'none';
+}
+
+async function doChangePwd() {
+  const oldPwd = document.getElementById('oldPwd').value;
+  const newPwd = document.getElementById('newPwd').value;
+  const confirmPwd = document.getElementById('confirmPwd').value;
+  const errEl = document.getElementById('pwdErr');
+  if (!oldPwd || !newPwd) { errEl.textContent = '请填写完整'; return; }
+  if (newPwd.length < 6) { errEl.textContent = '新密码至少6位'; return; }
+  if (newPwd !== confirmPwd) { errEl.textContent = '两次密码不一致'; return; }
+  try {
+    await api('/api/change-password', {method:'POST', body: JSON.stringify({old_password: oldPwd, new_password: newPwd})});
+    alert('密码修改成功，请重新登录');
+    logout();
+  } catch(e) { errEl.textContent = e.message; }
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.appendChild(document.createTextNode(str));
+  return div.innerHTML;
+}
+
+async function loadTemplates() {
+  try {
+    const data = await api('/api/templates');
+    const el = document.getElementById('templateList');
+    if (!data.templates.length) { el.innerHTML = '<span style="color:#999;font-size:13px">暂无模板，管理员可在后台添加</span>'; return; }
+    el.innerHTML = data.templates.map(t => '<button class="preset-btn" onclick="applyTemplate(this)" data-tpl="' + escapeHtml(t.prompt_template) + '">' + escapeHtml(t.name) + '</button>').join('');
+  } catch(e) {}
+}
+
+function applyTemplate(btn) { document.getElementById('promptInput').value = btn.dataset.tpl; }
+
+async function loadProviders() {
+  try {
+    const data = await api('/api/providers');
+    const sel = document.getElementById('providerSelect');
+    sel.innerHTML = '<option value="">默认模型</option>';
+    data.providers.forEach(p => {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.name + ' (' + p.model + ')';
+      if (p.is_default) opt.selected = true;
+      sel.appendChild(opt);
+    });
+  } catch(e) {}
+}
+
+async function doGenerate() {
+  const prompt = document.getElementById('promptInput').value.trim();
+  if (!prompt) { alert('请输入图像描述'); return; }
+  const btn = document.getElementById('generateBtn');
+  const status = document.getElementById('genStatus');
+  btn.disabled = true; btn.textContent = '生成中...请等待';
+  status.textContent = '正在调用 AI 生成，通常需要 15-30 秒...';
+  try {
+    const data = await api('/api/generate', {method:'POST', body: JSON.stringify({
+      prompt, ratio: currentRatio, white_bg: document.getElementById('whiteBgCheck').checked,
+      provider_id: document.getElementById('providerSelect').value,
+      enhance: document.getElementById('enhanceCheck').checked
+    })});
+    document.getElementById('resultCard').style.display = 'block';
+    document.getElementById('resultImg').src = data.url;
+    document.getElementById('downloadLink').href = data.url;
+    document.getElementById('quotaBadge').textContent = '今日剩余: ' + data.today_remaining + ' 张';
+    document.getElementById('monthBadge').textContent = '本月剩余: ' + data.month_remaining + ' 张';
+    status.textContent = '生成完成!';
+    historyPage = 1;
+    document.getElementById('historyGrid').innerHTML = '';
+    loadHistory();
+  } catch(e) { status.textContent = '生成失败: ' + e.message; }
+  finally { btn.disabled = false; btn.textContent = '生成图像'; }
+}
+
+// === 图片编辑功能 ===
+let editImageFile = null;
+
+function handleEditImage(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  editImageFile = file;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById('editPreview').src = e.target.result;
+    document.getElementById('editPreviewBox').style.display = 'block';
+    document.getElementById('editUploadLabel').style.display = 'none';
+  };
+  reader.readAsDataURL(file);
+}
+
+function clearEditImage() {
+  editImageFile = null;
+  document.getElementById('editPreviewBox').style.display = 'none';
+  document.getElementById('editUploadLabel').style.display = 'flex';
+  document.getElementById('editImageInput').value = '';
+}
+
+function useImageForEdit(imgUrl) {
+  // 从历史记录点击"基于此图修改"
+  fetch(imgUrl).then(r => r.blob()).then(blob => {
+    editImageFile = new File([blob], 'ref.png', {type: 'image/png'});
+    document.getElementById('editPreview').src = imgUrl;
+    document.getElementById('editPreviewBox').style.display = 'block';
+    document.getElementById('editUploadLabel').style.display = 'none';
+    document.querySelector('.panel-left').scrollIntoView({behavior:'smooth'});
+  });
+}
+
+async function doEdit() {
+  if (!editImageFile) { alert('请先上传一张参考图片'); return; }
+  const prompt = document.getElementById('editPromptInput').value.trim();
+  if (!prompt) { alert('请输入修改描述'); return; }
+  const btn = document.getElementById('editBtn');
+  const status = document.getElementById('editStatus');
+  btn.disabled = true; btn.textContent = '修改中...请等待';
+  status.textContent = '正在基于图片进行 AI 修改，通常需要 15-30 秒...';
+  try {
+    const formData = new FormData();
+    formData.append('image', editImageFile);
+    formData.append('prompt', prompt);
+    formData.append('provider_id', document.getElementById('providerSelect').value);
+    const headers = {};
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    const resp = await fetch('/api/edit-image', {method:'POST', headers, body: formData});
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || '修改失败');
+    document.getElementById('resultCard').style.display = 'block';
+    document.getElementById('resultImg').src = data.url;
+    document.getElementById('downloadLink').href = data.url;
+    status.textContent = '修改完成!';
+    historyPage = 1;
+    document.getElementById('historyGrid').innerHTML = '';
+    loadHistory();
+  } catch(e) { status.textContent = '修改失败: ' + e.message; }
+  finally { btn.disabled = false; btn.textContent = '基于此图修改'; }
+}
+
+async function loadHistory() {
+  try {
+    const data = await api('/api/history?page=' + historyPage + '&limit=12');
+    const grid = document.getElementById('historyGrid');
+    data.items.filter(i => i.status === 'done').forEach(item => {
+      const div = document.createElement('div');
+      div.style.cssText = 'border-radius:8px;overflow:hidden;border:1px solid #e5e7eb;position:relative';
+      const imgPath = '/storage/' + item.file_path;
+      div.innerHTML = '<img src="' + imgPath + '" style="width:100%;aspect-ratio:1;object-fit:cover;cursor:pointer" onclick="viewImg(\'' + imgPath + '\')"><button onclick="useImageForEdit(\'' + imgPath + '\')" style="position:absolute;bottom:6px;right:6px;background:rgba(5,150,105,0.9);color:#fff;border:none;padding:4px 8px;border-radius:4px;cursor:pointer;font-size:11px">改这张</button>';
+      grid.appendChild(div);
+    });
+    historyPage++;
+    if (data.items.length < 12) document.getElementById('loadMoreBtn').style.display = 'none';
+  } catch(e) {}
+}
+
+function viewImg(url) {
+  document.getElementById('resultCard').style.display='block';
+  document.getElementById('resultImg').src=url;
+  document.getElementById('downloadLink').href=url;
+}
+</script>
+</html>
